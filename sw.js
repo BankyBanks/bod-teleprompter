@@ -1,12 +1,12 @@
 // Offline cache for BoD Prompter. Bump VERSION when files change.
-const VERSION = 'bod-prompter-v1.0.0';
+const VERSION = 'bod-prompter-v1.1.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/ui.js', 'js/store.js', 'js/parser.js', 'js/ingest.js', 'js/prompter.js',
+  'js/app.js', 'js/ui.js', 'js/store.js', 'js/parser.js', 'js/ingest.js', 'js/prompter.js', 'js/tour.js',
   'vendor/mammoth.browser.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js',
   'fonts/atkinson-hyperlegible-latin-400-normal.woff2', 'fonts/atkinson-hyperlegible-latin-700-normal.woff2',
   'fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2', 'fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-180.png', 'icons/logo-96.png', 'icons/favicon-32.png'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

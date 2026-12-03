@@ -1,4 +1,4 @@
-# Bank on Dividends Teleprompter (v1)
+# Bank on Dividends Teleprompter (v1.1)
 
 An installable, offline web app that turns Bank on Dividends beat sheets into a one-beat-per-screen teleprompter. It runs on phones and PCs, has no server and no account, and your scripts stay on the device.
 
@@ -21,6 +21,13 @@ It needs to be served over HTTPS once so phones can install it. After that it ru
 - **iPhone (Safari):** open the link, then Share → *Add to Home Screen*.
 - Open it once while online. After that, "Works offline ✓" shows at the bottom of the home screen.
 
+## New in v1.1
+- Bank on Dividends logo, app icon and Season 2 colours. REC DAY figures are gold and underlined.
+- **Paste script** for Google Docs: open the doc, Select all, Copy, then paste in the app.
+- **Tour and demo**: offered on first launch, and from the ▶ button. Watch it with voiceover, or step through it yourself.
+- **Guests on Zoom**: Copy for chat on question screens, plus a Guest view window on a computer (share it in Zoom).
+- Next up strip is bigger and also shows in landscape.
+
 ## Use it
 1. **Load a beat sheet.** Pick a .docx from Google Drive in the file picker. PDF, .md and .txt also work.
 2. **Prep.** Check the outline, switch beats or chapters on and off, fill in **REC DAY** figures, and tick Done.
@@ -36,6 +43,7 @@ css/app.css                               styles (brand colours are --bod-blue /
 js/parser.js                              beat sheet → chapters and beats; prompter file import/export
 js/ingest.js                              .docx / .pdf / .md → blocks
 js/app.js, js/prompter.js, js/ui.js       screens
+js/tour.js                                tour and self-playing demo (practice episode inside)
 vendor/                                   mammoth (Word) and pdf.js, bundled for offline use
 fonts/                                    Atkinson Hyperlegible, bundled
 FORMAT.md                                 exact prompter file format plus a prompt for beat sheet chats
