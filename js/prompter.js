@@ -24,6 +24,7 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
         <div class="times"><span id="p-chtime"></span><span class="progress-dots" id="p-pos"></span></div>
         <div class="pace" id="p-pace"><i></i></div></div>
       <div class="clock" id="p-clock"><span class="dot"></span><span id="p-total">0:00</span></div>
+      <button class="icon-btn" data-guest aria-label="Guest view" title="Guest view for Zoom">${icon.guest}</button>
       <button class="icon-btn" data-facts aria-label="Facts">${icon.facts}</button>
       <button class="icon-btn" data-settings aria-label="Settings">${icon.sliders}</button>
     </div>
@@ -66,6 +67,7 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
       const lbl = t ? (n >= t ? `✓ ${n} of ${t} takes` : `● Take ${n + 1} of ${t}`) : (n ? `✓ ${n} take${n > 1 ? 's' : ''} · log another` : '● Log take');
       kick.push(`<button class="take-btn ${t && n >= t ? 'done' : ''}" data-take>${lbl}</button>`);
     }
+    if (b.type === 'question') kick.push(`<button class="copy-q" data-copy-q>Copy for chat</button>`);
     if (b.recDay && !b.recDone) kick.push(`<span class="pill warn">REC DAY</span>`);
     const text = b.type === 'script' ? rich(b.text, { paragraphs: true }) : rich(b.text, { paragraphs: true, quotes: b.type !== 'cue' });
     const subs = b.sub && b.sub.length ? `<ul class="subs">${b.sub.map((s) => `<li>${rich(s, { quotes: true })}</li>`).join('')}</ul>` : '';
@@ -101,7 +103,9 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
     $('#p-next').innerHTML = nx ? `<b>NEXT</b>${nx.kind === 'chapter' ? '§ ' + esc(nx.ch.title) : esc((nx.b.label ? nx.b.label + ': ' : '') + plainText(nx.b.text || nx.b.sub[0] || KIND[nx.b.type]))}` : '<b>END</b>That\'s the last beat. Tap ✕ to finish.';
     const tb = inner.querySelector('[data-take]');
     if (tb) tb.onclick = (e) => { e.stopPropagation(); logTake(); };
-    fit(); updateTop();
+    const cq = inner.querySelector('[data-copy-q]');
+    if (cq) cq.onclick = (e) => { e.stopPropagation(); copyQuestion(); };
+    fit(); updateTop(); toGuest();
   }
   function updateTop() {
     const it = cur(); const c = it.ch; const ci = it.ci;
@@ -120,6 +124,28 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
     const rb = app.querySelector('[data-run]');
     rb.innerHTML = (S.running ? icon.pause : icon.rec) + `<span id="p-runlbl">${S.running ? 'Pause' : (S.base > 0 ? 'Resume' : 'Start')}</span>`;
     rb.classList.toggle('rec-on', S.running); rb.classList.toggle('primary', !S.running);
+  }
+
+  // ---------- guest view (same device, other window) ----------
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('bod-guest') : null;
+  const guestText = (b) => plainText(b.text || b.sub[0] || '').replace(/\s*\[REC DAY[^\]]*\]/gi, '').trim(); // no host notes for guests
+  const guestMsg = () => {
+    const it = cur();
+    if (it.kind === 'chapter') return { episode: ep.title, kind: 'chapter', text: it.ch.title };
+    if (it.b.type === 'question') return { episode: ep.title, kind: 'question', text: guestText(it.b) };
+    return { episode: ep.title, kind: 'hold' };
+  };
+  function toGuest() { if (bc) bc.postMessage(guestMsg()); }
+  if (bc) bc.onmessage = (m) => { if (m.data && m.data.hello) toGuest(); };
+  function openGuest() {
+    const w = window.open(location.pathname + '?guest=1', 'bod-guest', 'popup,width=1100,height=640');
+    if (!w) toast('Pop-up blocked. Allow pop-ups for this site, then try again.', 4000);
+    else toast('Guest view opened. Share that window in Zoom.', 3500);
+  }
+  async function copyQuestion() {
+    const it = cur(); if (it.kind !== 'beat' || it.b.type !== 'question') return toast('Copy works on question screens');
+    try { await navigator.clipboard.writeText(guestText(it.b)); toast('Question copied. Paste it in the Zoom chat.'); }
+    catch (e) { toast('Copy not allowed here'); }
   }
 
   // ---------- actions ----------
@@ -211,8 +237,10 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
       <div class="setting"><span>Text size <b id="fs-val">${settings.fontSize}</b></span><input type="range" min="22" max="72" step="2" value="${settings.fontSize}" data-s="fontSize"></div>
       ${[['mirror', 'Mirror text (for a glass prompter)'], ['autoSkipOptional', 'Skip optional beats when over time'], ['countdown', '3-2-1 countdown on Start'], ['showNext', 'Show the next beat'], ['showNotes', 'Show notes to self'], ['tapToAdvance', 'Tap the screen to move'], ['keepAwake', 'Keep the screen awake']]
         .map(([k, l]) => `<label class="setting"><span>${l}</span><span class="switch"><input type="checkbox" data-s="${k}" ${settings[k] ? 'checked' : ''}><span></span></span></label>`).join('')}
-      <div class="keys"><b>Clicker / keyboard:</b><br><kbd>→</kbd> <kbd>PgDn</kbd> <kbd>Space</kbd> next · <kbd>←</kbd> <kbd>PgUp</kbd> back · <kbd>S</kbd> start/pause · <kbd>M</kbd> <kbd>B</kbd> <kbd>.</kbd> mark · <kbd>T</kbd> take · <kbd>G</kbd> map · <kbd>F</kbd> facts · <kbd>+</kbd>/<kbd>-</kbd> size</div>
+      <button class="btn block" data-guest2>${icon.guest} Open guest view (for Zoom)</button>
+      <div class="keys"><b>Clicker / keyboard:</b><br><kbd>→</kbd> <kbd>PgDn</kbd> <kbd>Space</kbd> next · <kbd>←</kbd> <kbd>PgUp</kbd> back · <kbd>S</kbd> start/pause · <kbd>M</kbd> <kbd>B</kbd> <kbd>.</kbd> mark · <kbd>T</kbd> take · <kbd>C</kbd> copy question · <kbd>G</kbd> map · <kbd>F</kbd> facts · <kbd>+</kbd>/<kbd>-</kbd> size</div>
     </div>`, true);
+    d.querySelector('[data-guest2]').onclick = openGuest;
     d.querySelectorAll('[data-s]').forEach((el) => el.oninput = el.onchange = () => {
       const k = el.dataset.s; settings[k] = el.type === 'checkbox' ? el.checked : +el.value;
       if (k === 'fontSize') d.querySelector('#fs-val').textContent = el.value;
@@ -241,6 +269,7 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
     else if (['m', 'M', 'b', 'B', '.'].includes(k)) { e.preventDefault(); mark(); }
     else if (k === 's' || k === 'S') { e.preventDefault(); toggleRun(); }
     else if (k === 't' || k === 'T') { e.preventDefault(); logTake(); }
+    else if (k === 'c' || k === 'C') { e.preventDefault(); copyQuestion(); }
     else if (k === 'g' || k === 'G') { e.preventDefault(); S.drawer ? closeDrawer() : openMap(); }
     else if (k === 'f' || k === 'F') { e.preventDefault(); S.drawer ? closeDrawer() : openFacts(); }
     else if (k === '+' || k === '=') { settings.fontSize = Math.min(72, settings.fontSize + 2); saveSettings(settings); draw(); }
@@ -259,6 +288,7 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
   app.querySelector('[data-mark]').onclick = mark;
   app.querySelector('[data-map]').onclick = openMap;
   app.querySelector('[data-facts]').onclick = openFacts;
+  app.querySelector('[data-guest]').onclick = openGuest;
   app.querySelector('[data-settings]').onclick = openSettings;
   app.querySelector('[data-exit]').onclick = () => finish();
 
@@ -266,6 +296,7 @@ export function startPrompter(app, ep, settings, { saveSettings, onExit }) {
     if (S.ended) return;
     if (S.running && !fromPop && !window.confirm('Finish this session? The timer will stop.')) return;
     S.ended = true; pause(); clearInterval(timer); closeDrawer();
+    if (bc) { bc.postMessage({ episode: ep.title, kind: 'end' }); bc.close(); }
     document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('resize', onResize); window.removeEventListener('popstate', onPop);
     try { if (S.wake) S.wake.release(); } catch (e) { /* ignore */ }

@@ -1,12 +1,14 @@
 // Bank on Dividends Teleprompter: app shell, library, prep screen, help.
-import { fileToEpisode } from './ingest.js';
-import { fmtDur, parseDuration, exportBodFormat, playlist, BEAT_TYPES } from './parser.js';
+import { fileToEpisode, htmlToBlocks } from './ingest.js';
+import { fmtDur, parseDuration, exportBodFormat, playlist, BEAT_TYPES, parseBlocks, markdownToBlocks, isBodFormat, parseBodFormat } from './parser.js';
 import { listEpisodes, saveEpisode, deleteEpisode, loadSettings, saveSettings } from './store.js';
 import { esc, rich, plainText, toast, icon, brandMark, modal, confirmBox, shareOrDownload, loadScript, fileSafe } from './ui.js';
 import { startPrompter, renderSummary } from './prompter.js';
+import { startTour, makeDemoEpisode } from './tour.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const app = document.getElementById('app');
+const isGuest = new URLSearchParams(location.search).has('guest');
 const state = { view: 'library', episodes: [], epId: null, tab: 'outline', settings: loadSettings(), installEvt: null, swReady: false, open: {} };
 const ep = () => state.episodes.find((e) => e.id === state.epId);
 
@@ -29,6 +31,7 @@ window.addEventListener('popstate', () => {
 });
 
 function render() {
+  if (isGuest) return;
   window.scrollTo(0, 0);
   if (state.view === 'prep' && ep()) return renderPrep();
   if (state.view === 'help') return renderHelp();
@@ -42,22 +45,28 @@ function renderLibrary() {
   app.innerHTML = `<div class="screen">
     <header class="appbar"><div class="brand">${brandMark}<div class="brand-text"><b>Bank on Dividends</b><span>Teleprompter</span></div></div>
       ${state.installEvt ? `<button class="btn" data-install>Install</button>` : ''}
+      <button class="icon-btn" data-tour aria-label="How to use it" title="How to use it">${icon.tour}</button>
       <button class="icon-btn" data-help aria-label="Help">${icon.info}</button></header>
     <main class="content">
       <div class="hero-actions">
         <button class="btn primary lg" data-import>${icon.upload} Load a beat sheet</button>
-        <div class="meta" style="justify-content:center">Word (.docx) works best. PDF, Markdown and text also work. Pick from Google Drive in the file picker.</div>
+        <button class="btn lg" data-paste>${icon.paste} Paste script (Google Docs)</button>
+        <div class="meta" style="justify-content:center">Word, PDF, Markdown or text from Google Drive. For a Google Doc, copy it and use Paste script.</div>
       </div>
       <input type="file" id="file" accept=".docx,.pdf,.md,.markdown,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/markdown,text/plain" hidden>
       ${eps.length ? `<div class="section-title">Episodes on this device</div><div class="card-list">${eps.map(epCard).join('')}</div>`
-        : `<div class="empty">${brandMark.replace('class="brand-mark"', 'class="brand-mark" style="width:64px;height:64px"')}<h2>No episodes yet</h2><p>Load a beat sheet to get started. It stays on this device, so the app works offline after that.</p></div>`}
+        : `<div class="empty">${brandMark.replace('class="brand-mark"', 'class="brand-mark" style="width:88px;height:88px"')}<h2>No episodes yet</h2><p>Load a beat sheet to get started. It stays on this device, so the app works offline after that.</p></div>`}
     </main>
-    <div class="foot">v${VERSION} · ${state.swReady ? 'Works offline ✓' : 'Offline mode starts after the first load'} · Your scripts never leave this device</div>
+    <div class="foot">v${VERSION} · ${state.swReady ? 'Works offline ✓' : 'Offline mode starts after the first load'}<span class="tag">You can always bank on dividends</span></div>
   </div>`;
   const input = app.querySelector('#file');
   app.querySelector('[data-import]').onclick = () => input.click();
   input.onchange = () => { if (input.files[0]) importFile(input.files[0]); input.value = ''; };
   app.querySelector('[data-help]').onclick = () => go('help');
+  app.querySelector('[data-paste]').onclick = pasteScript;
+  app.querySelector('[data-tour]').onclick = offerTour;
+  let offered = true; try { offered = !!localStorage.getItem('bod-tour-offered'); } catch (e) { /* ignore */ }
+  if (!offered && !document.querySelector('.tour-bubble') && !document.querySelector('.modal')) offerTour(true);
   const inst = app.querySelector('[data-install]');
   if (inst) inst.onclick = async () => { state.installEvt.prompt(); state.installEvt = null; render(); };
   app.querySelectorAll('[data-ep]').forEach((el) => el.onclick = () => go('prep', { epId: el.dataset.ep, tab: 'outline' }));
@@ -81,16 +90,87 @@ async function importFile(file) {
     if (ext === 'docx') await loadScript('vendor/mammoth.browser.min.js');
     if (ext === 'pdf') { await loadScript('vendor/pdf.min.js'); window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; }
     if (!['docx', 'pdf', 'md', 'markdown', 'txt'].includes(ext)) throw new Error('Unsupported file type: .' + ext);
-    const e = await fileToEpisode(file);
-    const dup = state.episodes.find((x) => x.title === e.title);
-    if (dup && await confirmBox(`"${e.title}" is already loaded. Replace it with this file?`, 'Replace')) { e.id = dup.id; e.sessions = dup.sessions || []; }
-    await persist(e); await refresh();
-    toast(`Loaded: ${e.chapters.length} chapters, ${e.chapters.reduce((a, c) => a + c.beats.length, 0)} beats`);
-    go('prep', { epId: e.id, tab: 'outline' });
+    await addEpisode(await fileToEpisode(file));
   } catch (err) {
     console.error(err);
     toast('Could not read that file: ' + (err.message || err), 5000);
   }
+}
+async function addEpisode(e) {
+  const dup = state.episodes.find((x) => x.title === e.title);
+  if (dup && await confirmBox(`"${e.title}" is already loaded. Replace it?`, 'Replace')) { e.id = dup.id; e.sessions = dup.sessions || []; }
+  await persist(e); await refresh();
+  toast(`Loaded: ${e.chapters.length} chapters, ${e.chapters.reduce((a, c) => a + c.beats.length, 0)} beats`);
+  go('prep', { epId: e.id, tab: 'outline' });
+}
+
+// Google Docs puts bold and italic on <span style>, and wraps everything in <b style="font-weight:normal">.
+function cleanPastedHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('style, meta, script, title, link').forEach((n) => n.remove());
+  doc.querySelectorAll('b, strong').forEach((el) => { if (/font-weight:\s*(normal|[1-4]00)/i.test(el.getAttribute('style') || '')) el.replaceWith(...el.childNodes); });
+  doc.querySelectorAll('span').forEach((el) => {
+    const st = el.getAttribute('style') || '';
+    let node = doc.createDocumentFragment(); node.append(...el.childNodes);
+    if (/font-style:\s*italic/i.test(st)) { const em = doc.createElement('em'); em.append(node); node = em; }
+    if (/font-weight:\s*(bold|[6-9]00)/i.test(st)) { const b = doc.createElement('strong'); b.append(node); node = b; }
+    el.replaceWith(node);
+  });
+  return doc.body.innerHTML;
+}
+function pasteScript() {
+  let html = '', text = '';
+  modal(`<h2>Paste a script</h2>
+    <p class="meta">Open the beat sheet in Google Docs, then Select all and Copy. Come back here, tap the box and Paste. Headings and bold come through, so it reads like a Word file.</p>
+    <div class="paste-box" id="pbox" contenteditable="true" data-ph="Tap here, then Paste"></div>
+    <div class="modal-actions"><button class="btn" data-cancel>Cancel</button><button class="btn primary" data-go disabled>Read script</button></div>`, (m, close) => {
+    const box = m.querySelector('#pbox'), goBtn = m.querySelector('[data-go]');
+    const ready = () => { box.textContent = `Pasted ${text.length.toLocaleString('en-GB')} characters${html ? ' with formatting ✓' : ' (plain text)'}`; box.classList.add('ok'); goBtn.disabled = !text.trim(); };
+    box.addEventListener('paste', (ev) => {
+      const cd = ev.clipboardData; const h = cd && cd.getData('text/html'), t = cd && cd.getData('text/plain');
+      if (!h && !t) return; // let the browser paste, then read the box
+      ev.preventDefault(); html = h || ''; text = t || ''; ready(); box.blur();
+    });
+    box.addEventListener('input', () => { if (box.classList.contains('ok')) return; html = box.innerHTML; text = box.innerText; goBtn.disabled = !text.trim(); });
+    m.querySelector('[data-cancel]').onclick = close;
+    goBtn.onclick = async () => { close(); await importPasted(html, text); };
+  });
+}
+async function importPasted(html, text) {
+  try {
+    let e;
+    if (isBodFormat(text)) e = parseBodFormat(text, { fileName: 'Pasted script' });
+    else if (html) e = parseBlocks(htmlToBlocks(cleanPastedHtml(html)), { fileName: 'Pasted script' });
+    else e = parseBlocks(markdownToBlocks(text), { fileName: 'Pasted script' });
+    if (!html && e.chapters.length < 2) e.warnings.push('This came through as plain text, so headings may be missing. In Google Docs, use Share and export, then Save as Word (.docx), and load that file instead.');
+    e.source = 'Pasted';
+    await addEpisode(e);
+  } catch (err) { console.error(err); toast('Could not read that script: ' + (err.message || err), 5000); }
+}
+
+// ---------- tour ----------
+function offerTour(first = false) {
+  modal(`<div style="text-align:center">${brandMark.replace('class="brand-mark"', 'class="brand-mark" style="width:72px;height:72px"')}</div>
+    <h2 style="text-align:center">${first ? 'Welcome to the BoD Teleprompter' : 'How to use the prompter'}</h2>
+    <p class="meta" style="justify-content:center;text-align:center">A quick run-through on a practice episode, so nothing of yours is touched. It covers loading, prep, recording, markers and guests.</p>
+    <div class="card-list">
+      <button class="btn primary block" data-mode="watch">${icon.tour} Watch the demo (with voice)</button>
+      <button class="btn block" data-mode="step">Step through it myself</button>
+      <button class="btn ghost block" data-cancel>${first ? 'Not now' : 'Close'}</button>
+    </div>`, (m, close) => {
+    try { localStorage.setItem('bod-tour-offered', '1'); } catch (e) { /* ignore */ }
+    m.querySelector('[data-cancel]').onclick = close;
+    m.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { close(); runTour(b.dataset.mode); });
+  });
+}
+async function runTour(mode) {
+  if (document.querySelector('.prompter')) return toast('Finish the prompter first, then start the tour.');
+  const demo = await makeDemoEpisode();
+  const old = state.episodes.find((x) => x.title === demo.title);
+  if (old) demo.id = old.id;
+  await persist(demo); await refresh();
+  go('library', { epId: null });
+  startTour({ demoId: demo.id }, mode);
 }
 
 // ---------- prep ----------
@@ -296,11 +376,14 @@ function renderHelp() {
   app.innerHTML = `<div class="screen">
     <header class="appbar"><button class="icon-btn" data-back aria-label="Back">${icon.back}</button><h1>How it works</h1></header>
     <main class="content" style="font-size:15px">
+      <div class="hero-actions"><button class="btn primary" data-mode="watch">${icon.tour} Watch the demo (with voice)</button><button class="btn" data-mode="step">Step through the tour myself</button></div>
       <div class="section-title">1 · Load</div>
-      <p>Tap <b>Load a beat sheet</b>. On your phone the picker includes Google Drive, so pick the FINAL sheet from there. Word files read best. The app reads chapters, word-for-word lines, ★ questions, CARD and SAY lines, cues and REC DAY placeholders, and leaves out the production sections (review fixes, sources, edit gates, Shorts).</p>
+      <p>Tap <b>Load a beat sheet</b>. On your phone the picker includes Google Drive, so pick the FINAL sheet from there. Word files read best. For a Google Doc, open it, Select all, Copy, then use <b>Paste script</b>.
+      Each device keeps its own copy, so load the sheet on every device you use, or Export a prompter file from the prep screen and open it on the other device to carry your prep across. The app reads chapters, word-for-word lines, ★ questions, CARD and SAY lines, cues and REC DAY placeholders, and leaves out the production sections (review fixes, sources, edit gates, Shorts).</p>
       <div class="section-title">2 · Prep</div>
       <p>Check the outline. Switch any chapter or beat off, or tap a beat to edit it. On recording morning, open the <b>REC DAY</b> tab, fill in each figure and tick Done. The <b>Facts</b> tab is the continuity card, and you can open it while recording.</p>
       <div class="section-title">3 · Record</div>
+      <p>The app doesn't record sound or video. Start your recorder and tap <b>Start</b> at the same moment, so the app's timers and markers line up with your recording.</p>
       <p>Tap <b>Open prompter</b>, then <b>Start</b> when you press record. One beat per screen. Tap the right two-thirds of the screen (or swipe left) for the next beat, and the left third (or swipe right) to go back. <b>Mark</b> drops a timestamp for the edit. Tap the take counter on a word-for-word line to log each take.</p>
       <p>Optional questions are skipped automatically when a chapter is over its time. You can switch this off in settings.</p>
       <div class="section-title">Clicker and keyboard</div>
@@ -316,13 +399,35 @@ function renderHelp() {
         <kbd>Esc</kbd> close
       </div>
       <p class="meta">Most Bluetooth presentation clickers send Page Up and Page Down, so they work straight away. The "blank screen" button usually sends B or ".", which drops a marker.</p>
+      <div class="section-title">Guests on Zoom</div>
+      <p>On question screens, <b>Copy for chat</b> puts the question on your clipboard for the Zoom chat. On a computer, the screen button at the top of the prompter (or Settings, then Guest view) opens a clean window with just the question. Share that window in Zoom and it follows you as you move through the episode.</p>
       <div class="section-title">After recording</div>
       <p>The summary shows the time per chapter against target, plus every marker. Export the markers as a CSV for the edit.</p>
       <div class="section-title">Prompter file format</div>
       <p>Any sheet can be exported as a <b>.bod.md</b> file (the share button on the prep screen). It's plain text, so a beat sheet chat can write it directly. See FORMAT.md in the app folder for the rules.</p>
-      <div class="foot">Bank on Dividends Teleprompter v${VERSION}</div>
+      <div class="section-title">Privacy</div>
+      <p>Your scripts never leave this device. Nothing is uploaded, and there's no account.</p>
+      <div class="foot">Bank on Dividends Teleprompter v${VERSION}<span class="tag">You can always bank on dividends</span></div>
     </main></div>`;
   app.querySelector('[data-back]').onclick = () => go('library');
+  app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => runTour(b.dataset.mode));
+}
+
+// ---------- guest view (its own window, shared in Zoom) ----------
+function renderGuest() {
+  document.title = 'Bank on Dividends · Guest view';
+  app.innerHTML = `<div class="guest"><header><img src="icons/logo-96.png" alt=""><div><b>Bank on Dividends</b><span id="g-ep">Guest view</span></div></header>
+    <main><div class="g-kind" id="g-kind">Waiting for the host</div><div class="g-text" id="g-text">Welcome to the show</div><div class="g-rule"></div></main>
+    <footer>You can always bank on dividends</footer></div>`;
+  if (!('BroadcastChannel' in window)) { document.getElementById('g-text').textContent = 'This browser cannot show the guest view.'; return; }
+  const bc = new BroadcastChannel('bod-guest');
+  bc.onmessage = ({ data: d }) => {
+    if (!d || d.kind === 'hold' || d.hello) return;
+    if (d.episode) document.getElementById('g-ep').textContent = d.episode;
+    const [k, t] = d.kind === 'question' ? ['Question', d.text] : d.kind === 'chapter' ? ['Coming up', d.text] : ['That’s a wrap', 'Thanks for joining Bank on Dividends'];
+    document.getElementById('g-kind').textContent = k; document.getElementById('g-text').textContent = t;
+  };
+  bc.postMessage({ hello: true });
 }
 
 // ---------- boot ----------
@@ -331,6 +436,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { state.swReady = true; if (state.view === 'library') render(); }).catch(() => {});
 }
 (async () => {
+  if (isGuest) return renderGuest();
   await refresh();
   const [v, id] = location.hash.slice(1).split('/');
   if (id && state.episodes.some((e) => e.id === id) && (v === 'prep' || v === 'prompter' || v === 'summary')) { state.epId = id; state.view = 'prep'; }

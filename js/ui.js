@@ -43,14 +43,14 @@ export const icon = {
   facts: P('<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/>'),
   check: P('<path d="M5 12l5 5 9-10"/>'),
   copy: P('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>'),
+  paste: P('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11h6M9 15h4"/>'),
+  guest: P('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  tour: P('<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor"/>'),
+  sound: P('<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  mute: P('<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6"/>'),
 };
 
-export const brandMark = `<svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-  <rect width="64" height="64" rx="14" fill="#14171d" stroke="#2f6fe4" stroke-width="2"/>
-  <rect x="14" y="34" width="9" height="16" rx="2" fill="#2f6fe4"/>
-  <rect x="27.5" y="25" width="9" height="25" rx="2" fill="#2f6fe4"/>
-  <rect x="41" y="16" width="9" height="34" rx="2" fill="#f5901e"/>
-</svg>`;
+export const brandMark = `<img class="brand-mark" src="icons/logo-96.png" alt="" width="38" height="38">`;
 
 export function modal(html, onMount) {
   const root = document.getElementById('modal-root');
