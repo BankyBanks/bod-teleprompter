@@ -74,6 +74,10 @@ function splitLabel(md) {
 }
 
 // Find the dominant quoted span. Returns {quote(md), before, after, ratio}
+// words that start a note to self after a spoken line, e.g. '"..." Say it exactly like that.'
+const INSTRUCTION = /^(\(|say\b|no\b|do\b|don['’]t\b|keep\b|rounded\b|this\b|then\b|note\b|avoid\b|never\b|only\b)/i;
+// a spoken line followed only by a note to self counts as quote-led, however long the note is
+const quoteLed = (q) => !!q && !q.before && words(q.quote) >= 6 && INSTRUCTION.test(q.after.replace(/^[\s*.,;]+/, ''));
 function quoteInfo(md) {
   const p = plain(md);
   const m = /["“]([^]*?)["”](?=[\s.,;:!?)*]|$)/.exec(p);
@@ -81,12 +85,13 @@ function quoteInfo(md) {
   // extend to last closing quote if the text is mostly one quoted run with inner quotes
   let qStart = m.index, qEnd = m.index + m[0].length;
   const lastClose = Math.max(p.lastIndexOf('"'), p.lastIndexOf('”'));
-  if (qStart === 0 && lastClose > qEnd - 1) qEnd = lastClose + 1;
+  const next = p.slice(qEnd).replace(/^[\s*.,;]+/, '');
+  if (qStart === 0 && lastClose > qEnd - 1 && !INSTRUCTION.test(next)) qEnd = lastClose + 1;
   const quote = p.slice(qStart + 1, qEnd - 1);
   return { quote, before: p.slice(0, qStart).trim(), after: p.slice(qEnd).trim(), ratio: quote.length / Math.max(1, p.length) };
 }
 
-const SCRIPTY_LABEL = /\b(line|lines|hook|tagline|sign[- ]?off|bridge|reset|recap|thesis|open loop|key line|close|ask|subscribe|next week|next monday|cold open|explainer|concession|honesty|frame|open|verdict|compliance|split|beat|backup|say it|word[- ]for[- ]word)\b/i;
+const SCRIPTY_LABEL = /\b(line|lines|hook|tagline|sign[- ]?off|bridge|reset|recap|thesis|open loop|key line|close|ask|subscribe|next week|next monday|cold open|explainer|concession|honesty|frame|open|verdict|compliance|split|beat|backup|say it|pre-?empt|word[- ]for[- ]word)\b/i;
 const CUE_RE = /\b(SOUNDTRACK|THEME|DISCLAIMER|STING|MUSIC|SFX|SOUND ?EFFECT|CLIP|B-ROLL|ROOM TONE)\b/;
 const GENERIC_SUB = /^(beats to hit|beats|questions( to answer( out loud)?)?|questions? \(.*\)|talking points|points)$/i;
 
@@ -228,6 +233,8 @@ function makeBeat(type, md, extra = {}) {
 }
 function finalizeBeat(b) {
   // pull inline [CARD: ...] / [D818 ...] chips out of points & questions
+  const dm = /\**\[DEMOTE IF LONG\]\**\s*:?\s*([^]*)$/i.exec(b.text);
+  if (dm) { b.demote = true; b.text = b.text.slice(0, dm.index).trim(); if (words(plain(dm[1])) > 1) b.notes.unshift('If long: ' + cleanMd(dm[1])); }
   if (b.type !== 'cue' && b.type !== 'script') {
     b.text = b.text.replace(/\[(?!REC DAY)([^\]]{3,160})\]/g, (m, inner) => {
       if (/^DEMOTE IF LONG$/i.test(plain(inner))) { b.demote = true; return ''; }
@@ -253,7 +260,7 @@ function scriptFromBlock(b, ctx) {
   const body = lab ? lab.rest : main;
   const qi = quoteInfo(body);
   let text = body, notes = [...extraNotes];
-  if (qi && qi.ratio > 0.5) {
+  if (qi && (qi.ratio > 0.5 || quoteLed(qi))) {
     text = qi.quote;
     if (qi.after && words(qi.after) > 1) notes.push(qi.after);
     if (qi.before && words(qi.before) > 1) notes.unshift(qi.before);
@@ -261,7 +268,8 @@ function scriptFromBlock(b, ctx) {
     text = plain(body).replace(/^["“]|["”]$/g, '');
   }
   const takes = parseTakes(main) || parseTakes(lab && lab.label) || ctx.takes || null;
-  const beat = makeBeat('script', text, { label: lab ? lab.label.replace(/\s*\([^)]*takes?[^)]*\)/i, '').trim() : '', takes, notes, must: /★/.test(main) });
+  const label = lab ? lab.label.replace(/\s*\([^)]*\)/g, '').replace(/,?\s*word[- ]for[- ]word\b.*$/i, '').trim() : '';
+  const beat = makeBeat('script', text, { label, takes, notes, must: /★/.test(main) });
   return beat;
 }
 
@@ -425,7 +433,7 @@ function parseChapterBody(ch, blocks, opt) {
 
     // scripts
     const qb = lab ? quoteInfo(lab.rest) : qi;
-    const isQuoteHeavy = qb && qb.ratio > 0.55 && words(qb.quote) >= 5;
+    const isQuoteHeavy = qb && ((qb.ratio > 0.55 && words(qb.quote) >= 5) || quoteLed(qb));
     const scriptyLabel = SCRIPTY_LABEL.test(labelText);
     const inWfwSection = opt.wfw && !isLi && italCov < 0.5 && !/^\[/.test(p) && words(p) >= 5;
     if ((isQuoteHeavy && (boldCov > 0.5 || scriptyLabel || (opt.wfw && !isLi) || ctx.pendingScript)) || (ctx.pendingScript && words(p) >= 5) || inWfwSection) {
@@ -438,7 +446,7 @@ function parseChapterBody(ch, blocks, opt) {
       continue;
     }
 
-    if (qb && qb.ratio > 0.55 && words(qb.quote) >= 6 && /^["“]/.test(plain(lab ? lab.rest : firstLine)) && !/screen|card|chart|visual|caption|title|thumbnail|source/i.test(labelText) && !(isLi && b.depth > 0 && ctx.listParent)) {
+    if (qb && (qb.ratio > 0.55 || quoteLed(qb)) && words(qb.quote) >= 6 && /^["“]/.test(plain(lab ? lab.rest : firstLine)) && !/screen|card|chart|visual|caption|title|thumbnail|source/i.test(labelText) && !(isLi && b.depth > 0 && ctx.listParent)) {
       const s = scriptFromBlock(b, { takes: null });
       markCardUsed(s.text, opt.cardLines); s._para = !isLi; beats.push(s); ctx.listParent = s; continue;
     }

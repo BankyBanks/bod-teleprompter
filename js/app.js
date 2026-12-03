@@ -6,7 +6,7 @@ import { esc, rich, plainText, toast, icon, brandMark, modal, confirmBox, shareO
 import { startPrompter, renderSummary } from './prompter.js';
 import { startTour, makeDemoEpisode } from './tour.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 const app = document.getElementById('app');
 const isGuest = new URLSearchParams(location.search).has('guest');
 const state = { view: 'library', episodes: [], epId: null, tab: 'outline', settings: loadSettings(), installEvt: null, swReady: false, open: {} };
