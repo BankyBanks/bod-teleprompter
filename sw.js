@@ -1,5 +1,5 @@
 // Offline cache for BoD Prompter. Bump VERSION when files change.
-const VERSION = 'bod-prompter-v1.1.0';
+const VERSION = 'bod-prompter-v1.1.1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/parser.js', 'js/ingest.js', 'js/prompter.js', 'js/tour.js',
